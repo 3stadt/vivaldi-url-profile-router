@@ -1,0 +1,114 @@
+version: "3"
+
+vars:
+  PKG: github.com/3stadt/vivaldi-url-profile-router
+  NAME: vivaldi-url-profile-router
+  DIST: dist
+
+  # Use tag name if HEAD is exactly at a tag; otherwise use branch name.
+  # (If detached and not tagged, this returns "HEAD".)
+  REF:
+    sh: 'git describe --tags --exact-match 2>/dev/null || git rev-parse --abbrev-ref HEAD'
+
+  # Host-native default C compiler (clang on macOS, gcc elsewhere)
+  HOST_CC:
+    sh: 'case "$(go env GOHOSTOS)" in darwin) echo clang ;; *) echo gcc ;; esac'
+
+  # Use a MinGW toolchain for Windows CGO builds if present; else fail
+  WIN_CC:
+    sh: |
+      command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && echo x86_64-w64-mingw32-gcc && exit 0
+      command -v x86_64-w64-mingw32-clang >/dev/null 2>&1 && echo x86_64-w64-mingw32-clang && exit 0
+      echo "ERROR: missing MinGW (x86_64-w64-mingw32-*) toolchain for Windows CGO cross-build" 1>&2
+      exit 1
+
+tasks:
+  default:
+    desc: "Show available tasks (does not build)"
+    silent: true
+    cmds:
+      - echo "execute 'task -a' to see all available commands"
+
+  build:all:
+    desc: "Build linux and windows artifacts into dist/<tag-or-branch>/"
+    cmds:
+      - task: _maybe-clean
+      - task: _linux_build_execute
+      - task: _windows_build_execute
+
+  _maybe-clean:
+    desc: "Internal: delete dist/ when CLI args contain 'clean' (use: task <task> -- clean)"
+    internal: true
+    cmds:
+      - |
+        {{if contains (printf " %s " .CLI_ARGS) " clean "}}
+        rm -rf {{.DIST}}
+        {{end}}
+
+  clean:
+    desc: "Remove dist/ directory"
+    cmds:
+      - rm -rf {{.DIST}}
+
+  build:linux:
+    desc: "Build linux/amd64 artifact into dist/<tag-or-branch>/linux/"
+    cmds:
+      - task: _maybe-clean
+      - task: _linux_build_execute
+
+  build:windows:
+    desc: "Build windows/amd64 artifact into dist/<tag-or-branch>/windows/ (copies .reg too)"
+    cmds:
+      - task: _maybe-clean
+      - task: _windows_build_execute
+
+  _linux_build_execute:
+    desc: "Internal: compile linux/amd64 (CGO enabled) and copy config next to binary"
+    internal: true
+    env:
+      CGO_ENABLED: "1"
+      GOOS: linux
+      GOARCH: amd64
+      CC: "{{.HOST_CC}}"
+    vars:
+      OUTDIR: "{{.DIST}}/linux-{{.REF}}-amd64"
+      OUT: "{{.OUTDIR}}/{{.NAME}}"
+    cmds:
+      - mkdir -p {{.OUTDIR}}
+      - go build -o {{.OUT}} {{.PKG}}
+      - cp -f config/app.example.yaml {{.OUTDIR}}/
+    sources:
+      - "**/*.go"
+      - go.mod
+      - go.sum
+      - config/app.example.yaml
+    generates:
+      - "{{.OUT}}"
+      - "{{.OUTDIR}}/app.example.yaml"
+
+  _windows_build_execute:
+    desc: "Internal: compile windows/amd64 (CGO enabled) and copy config + registry file"
+    internal: true
+    env:
+      CGO_ENABLED: "1"
+      GOOS: windows
+      GOARCH: amd64
+      CC: "{{.WIN_CC}}"
+    vars:
+      OUTDIR: "{{.DIST}}/windows-{{.REF}}-amd64"
+      OUT: "{{.OUTDIR}}/{{.NAME}}.exe"
+    cmds:
+      - mkdir -p {{.OUTDIR}}
+      - go build -o {{.OUT}} {{.PKG}}
+      - cp -f config/app.example.yaml {{.OUTDIR}}/
+      - cp -f config/add_as_browser.reg {{.OUTDIR}}/
+    sources:
+      - "**/*.go"
+      - go.mod
+      - go.sum
+      - config/app.example.yaml
+      - config/add_as_browser.reg
+    generates:
+      - "{{.OUT}}"
+      - "{{.OUTDIR}}/app.example.yaml"
+      - "{{.OUTDIR}}/add_as_browser.reg"

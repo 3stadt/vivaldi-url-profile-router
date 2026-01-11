@@ -1,3 +1,4 @@
+/.task
 config/app.yaml
 dist/
 app.log

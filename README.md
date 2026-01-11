@@ -1,7 +1,5 @@
 A tiny Go utility that routes a URL to a Vivaldi browser profile and launches Vivaldi with the appropriate profile. It's useful when you want certain domains always to open in specific Vivaldi profiles (Work, Personal, etc.), or to show a GUI chooser for selected sites.
 
----
-
 ## Features
 
 - Route URLs to a specific Vivaldi profile based on host/domain.
@@ -11,25 +9,31 @@ A tiny Go utility that routes a URL to a Vivaldi browser profile and launches Vi
 - Launches Vivaldi detached using the `--profile-directory` flag.
 - Cross-platform start (Windows and Unix supported by platform-specific helpers in cmd).
 
----
-
 ## Quick note
 
-> The router selects the **first valid URL** among command-line arguments and opens that one. If the URL's host is listed in `selectprofile`, a GUI chooser is shown. Otherwise, it uses the matching mapping or the configured default profile.
-
----
+The router selects the **first valid URL** among command-line arguments and opens that one. If the URL's host is listed in `selectprofile`, a GUI chooser is shown. Otherwise, it uses the matching mapping or the configured default profile.
 
 ## Installation
 
 ### Building
 
-Build from source:
-
-Use goreleaser, then take the zip file content and extract it to a folder
+Build from source using [Taskfile](https://taskfile.dev), a single binary build tool inspired by Make:
 
 ```bash
-goreleaser release --snapshot --clean
+# Show available tasks / usage (does not build)
+task
+
+# Build artifacts
+task build:linux
+task build:windows
+task build:all
+
+# Optional: delete dist/ before building, example:
+task build:windows -- clean
 ```
+
+Outputs are placed in OS subfolders under `dist/<os+tag-or-branch>/` and include the binary plus `config/app.example.yaml`.
+The Windows build also includes `config/add_as_browser.reg`.
 
 Or build normally then copy all needed files by hand
 
@@ -38,6 +42,12 @@ Or build normally then copy all needed files by hand
 go build -o vivaldi-url-profile-router ./...
 ```
 
+#### Caveat when building on Linux/Darwin for Windows
+
+Cross-compiling Windows with CGO enabled **from Linux** requires a MinGW toolchain (e.g. `x86_64-w64-mingw32-gcc`) available on your `PATH`.
+
+When building using `go build` you then need to set the correct compiler.
+
 ### Installing
 
 Copy everything where you want it to live.
@@ -45,8 +55,6 @@ Copy everything where you want it to live.
 Open `config/add_as_browser.reg`, **edit**, save. Use `reg import add_as_browser.reg` in Powershell to import without UAC.
 
 The binary expects a app.yaml file in the config directory (see configuration section).
-
----
 
 ## Configuration
 
@@ -85,8 +93,6 @@ Behavior:
 - Only the host is used for matching (lowercased and trailing dot removed). Subdomains are treated distinctly; list them explicitly if required.
 - When a host matches `selectprofile`, the GUI shows available profiles (Default plus all configured mappings). Cancel exits without launching.
 
----
-
 ## Usage
 
 Open a URL (first valid URL argument is used):
@@ -109,16 +115,12 @@ Exit behavior:
 - Success: exits with status 0.
 - On configuration or runtime errors: logs the error and exits non-zero. A `vupr_error.log` is written to the user's home directory when there is an error with finding the config files, otherwise there is an `app.log` file in the application directory.
 
----
-
 ## Implementation notes
 
 - The router accepts only `http` and `https` schemes.
 - Hosts with userinfo or ports are normalized (credentials removed, port stripped) before matching.
 - Duplicate target URLs across mappings are disallowed and reported on startup.
 - Code lives under cmd including platform-specific detached start logic (`start_detached_windows.go`, `start_detached_unix.go`).
-
----
 
 ## Changing the application icon
 
@@ -130,8 +132,6 @@ To change the Windows application icon, you need to generate your own COFF (.sys
 - Generate the COFF object: `rsrc -ico vivaldi-url-profile-router.ico -o vivaldi-url-profile-router_windows_amd64.syso -arch amd64`
 - Rebuild the project, see Installation step above
 
----
-
 ## Contributing
 
 Pull requests are welcome, but the tool is only intended for personal use by the author and still in development.
@@ -139,8 +139,6 @@ Pull requests are welcome, but the tool is only intended for personal use by the
 If you are using `go run .` to start the project, make sure to set the environment variable `VUPRDEV` to `true`, otherwise execution will fail.
 This is because the location of the config files is relative to the executable, which is not true when using `go run`.
 For convenience, there is a `run.sh` that you can use in Git Bash.
-
----
 
 ## License
 
