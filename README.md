@@ -17,7 +17,9 @@ The router selects the **first valid URL** among command-line arguments and open
 
 ### Building
 
-Build from source using [Taskfile](https://taskfile.dev), a single binary build tool inspired by Make:
+Build from source using [Taskfile](https://taskfile.dev), a single binary build tool inspired by Make.
+
+If you do not have task installed already, it is also available via `go tool` as part of this respository. Just add `go tool` in front of the commands, so `task build:linux` becomes `go tool task build:linux`, without the need to install anything.
 
 ```bash
 # Show available tasks / usage (does not build)
