@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/3stadt/vivaldi-url-profile-router/gui"
@@ -29,6 +30,23 @@ type Configuration struct {
 		Folder     string   `toml:"folder" mapstructure:"folder" validate:"required"`
 		TargetUrls []string `toml:"urls" mapstructure:"urls" validate:"min=1,dive,url"`
 	} `toml:"mapping" mapstructure:"mapping"`
+	Rewrite []RewriteRule `toml:"rewrite" mapstructure:"rewrite"`
+}
+
+// RewriteRule transforms a matching URL before it is launched.
+//   - Match is a regular expression tested against the full (cleaned) URL.
+//   - Replace is the replacement string and supports submatch references ($1, $2, …).
+//   - Handler decides what opens the rewritten URL:
+//     "os" hands it to the OS default protocol handler (e.g. msteams: -> Teams app),
+//     "browser" (or empty) routes it back through normal Vivaldi profile selection.
+type RewriteRule struct {
+	Name    string `toml:"name" mapstructure:"name" validate:"required"`
+	Match   string `toml:"match" mapstructure:"match" validate:"required"`
+	Replace string `toml:"replace" mapstructure:"replace"`
+	Handler string `toml:"handler" mapstructure:"handler" validate:"omitempty,oneof=os browser"`
+
+	// re holds the compiled Match expression; populated in initConfig.
+	re *regexp.Regexp
 }
 
 var config Configuration
@@ -90,6 +108,15 @@ func initConfig() {
 	if err := checkDuplicates(&config); err != nil {
 		log.Fatalf("Error reading config: %s\n", err)
 	}
+
+	// Compile rewrite expressions up front so bad patterns fail early.
+	for i := range config.Rewrite {
+		re, err := regexp.Compile(config.Rewrite[i].Match)
+		if err != nil {
+			log.Fatalf("invalid rewrite match %q for rule %q: %s\n", config.Rewrite[i].Match, config.Rewrite[i].Name, err)
+		}
+		config.Rewrite[i].re = re
+	}
 }
 
 func route(cmd *cobra.Command, args []string) {
@@ -111,6 +138,22 @@ func route(cmd *cobra.Command, args []string) {
 
 	if err != nil {
 		log.Fatal("can't parse URL from arguments")
+	}
+
+	// Apply URL rewrite rules. A matching "os" rule launches the rewritten URL
+	// via the OS protocol handler and stops here; a "browser" rule rewrites the
+	// URL and falls through to normal profile routing using the new host.
+	if newURL, rule, ok := applyRewrite(launchURL); ok {
+		launchURL = newURL
+		if rule.Handler == "os" {
+			if err := openWithOS(launchURL); err != nil {
+				log.Fatalf("error opening %q with OS handler: %v\n", launchURL, err)
+			}
+			os.Exit(0)
+		}
+		if _, h, sErr := sanitizeURL(launchURL); sErr == nil {
+			routeHost = h
+		}
 	}
 
 	browserArgs := []string{}
@@ -185,6 +228,19 @@ func checkDuplicates(cfg *Configuration) error {
 		}
 	}
 	return errors.New(msg)
+}
+
+// applyRewrite returns the first matching rewrite rule applied to launchURL.
+// If no rule matches it returns the original URL, a nil rule and false.
+func applyRewrite(launchURL string) (string, *RewriteRule, bool) {
+	for i := range config.Rewrite {
+		rule := &config.Rewrite[i]
+		if rule.re == nil || !rule.re.MatchString(launchURL) {
+			continue
+		}
+		return rule.re.ReplaceAllString(launchURL, rule.Replace), rule, true
+	}
+	return launchURL, nil, false
 }
 
 // SanitizeURL parses and minimally validates a URL for routing purposes.

@@ -15,3 +15,9 @@ mapping:
     urls: # URLs will be normalized, only the host (domain) will be checked
       - https://company.example.com/
       - https://something.else.example.com
+
+rewrite: # Optional. Transform matching URLs before they are opened. First match wins.
+  - name: "Microsoft Teams" # Rewrite Teams links to the msteams: scheme and open the Teams app
+    match: '^https://teams\.microsoft\.com/(.*)$' # regex tested against the full URL
+    replace: 'msteams:/$1' # replacement, supports submatches ($1, $2, ...)
+    handler: os # "os" hands the result to the OS protocol handler; "browser" (default) routes it back through Vivaldi profile selection
